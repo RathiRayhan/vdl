@@ -368,11 +368,11 @@ build_yt_net_args() {
 }
 
 # Expand a leading ~ or ~/ using $HOME without touching ~ inside paths.
+# shellcheck disable=SC2088  # literal tilde prefix is intentional
 expand_tilde() {
     local p=$1
     if [[ $p == '~' ]]; then
         printf '%s\n' "$HOME"
-    # shellcheck disable=SC2088  # literal tilde prefix is intentional
     elif [[ $p == '~/'* ]]; then
         printf '%s\n' "$HOME/${p:2}"
     else
