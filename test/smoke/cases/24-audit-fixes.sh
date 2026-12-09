@@ -109,6 +109,7 @@ else
     bad "--output /tmp/.hidden should be treated as a directory"
 fi
 
+# shellcheck disable=SC2088  # testing literal quoted ~/ expansion in vdl
 run --dry-run --json --output '~/sub/a.iso' 'https://example.com/a.iso'
 if python3 - "$out" "$home" <<'PY'
 import json, sys

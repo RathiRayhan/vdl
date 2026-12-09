@@ -332,18 +332,23 @@ rm -rf "$utmp"
 
 # --- expand_tilde and inline config comments --------------------------------
 expect_eq "expand_tilde bare"    "$(expand_tilde '~')"       "$HOME"
+# shellcheck disable=SC2088  # passing literal ~/ path to expand_tilde
 expect_eq "expand_tilde subpath" "$(expand_tilde '~/sub/a')"  "$HOME/sub/a"
 expect_eq "expand_tilde abs"     "$(expand_tilde '/tmp/a')"   '/tmp/a'
 expect_eq "expand_tilde other"   "$(expand_tilde '~nobody')"  '~nobody'
 
 cfg_utmp=$(mktemp -d)
 printf 'GALLERY=1        # inline comment\nIMAGES=yes # second comment\n' > "$cfg_utmp/config"
-(
+if (
     export VDL_CONFIG_DIR=$cfg_utmp
     unset VDL_GALLERY VDL_IMAGES
     read_vdl_config
     [[ ${VDL_GALLERY:-} == 1 && ${VDL_IMAGES:-} == yes ]]
-) && ok || bad "read_vdl_config should strip inline comments"
+); then
+    ok
+else
+    bad "read_vdl_config should strip inline comments"
+fi
 rm -rf "$cfg_utmp"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
