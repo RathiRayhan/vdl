@@ -45,6 +45,7 @@ preflight_images() {
     fi
 
     declare -a media_kept=()
+    build_yt_net_args
     for u in "${media[@]}"; do
         case $u in
             http://*|https://*) ;;
@@ -53,6 +54,7 @@ preflight_images() {
 
         scan_pages+=("$u")
         probe_out=$(yt-dlp --ignore-config --quiet --simulate -I 1 \
+            "${_yt_net_args[@]}" \
             --print '%(extractor)s|%(playlist_title)s' -- "$u" 2>&1)
         probe_rc=$?
         extractor=${probe_out##*$'\n'}
@@ -111,6 +113,7 @@ scrape_images() {
         # identify video covers that must not be treated as photos.
         media_names=$'\n'
         media_dirs=$'\n'
+        build_yt_net_args
         while IFS= read -r murl; do
             murl=${murl%%\?*}
             [[ $murl == http://* || $murl == https://* ]] || continue
@@ -122,6 +125,7 @@ scrape_images() {
             [[ $mdir == "${murl#*://*/}" ]] && mdir=''
             [[ -n $mdir ]] && media_dirs+=$mdir$'\n'
         done < <(yt-dlp --ignore-config --quiet --simulate \
+            "${_yt_net_args[@]}" \
             --print '%(url)s' -- "$u" 2>/dev/null)
 
         curl_args=( -sL --max-time 30 )
@@ -162,16 +166,22 @@ scrape_images() {
                         continue
                         ;;
                 esac
+                local page_scheme page_host u_base
+                page_scheme=${u%%://*}
+                page_host=${u#*//}
+                page_host=${page_host%%/*}
                 case $img in
-                    //*) img="https:$img" ;;
+                    //*) img="$page_scheme:$img" ;;
                     http://*|https://*) ;;
-                    /*)
-                        scheme_host=${u#*//}
-                        scheme_host=${scheme_host%%/*}
-                        img="https://$scheme_host$img"
-                        ;;
+                    /*) img="$page_scheme://$page_host$img" ;;
                     *)
-                        img="${u%/*}/$img"
+                        u_base=${u%%\?*}
+                        u_base=${u_base%%#*}
+                        if [[ $u_base == *://*/* ]]; then
+                            img="${u_base%/*}/$img"
+                        else
+                            img="$page_scheme://$page_host/$img"
+                        fi
                         ;;
                 esac
                 img=${img%%[[:space:]]*}
@@ -194,11 +204,23 @@ scrape_images() {
                 # it (same name, possibly .jpg for a .webp thumb).  A quick
                 # header check with a browser UA and the page referer decides.
                 if [[ ${img,,} == */thumb/* ]]; then
-                    base=${img//\/thumb\//\/}
+                    local lower_rest prefix_len rest_img=$img
+                    base=''
+                    while [[ ${rest_img,,} == *'/thumb/'* ]]; do
+                        lower_rest=${rest_img,,}
+                        lower_rest=${lower_rest%%'/thumb/'*}
+                        prefix_len=${#lower_rest}
+                        base+=${rest_img:0:prefix_len}/
+                        rest_img=${rest_img:prefix_len+7}
+                    done
+                    base+=$rest_img
                     cand=''
-                    for c in "$base" "${base%.webp}.jpg"; do
-                        status=$(curl -sIL -A "${ua:-$img_ua}" -e "$u" \
-                            --max-time 15 -o /dev/null -w '%{http_code}' "$c")
+                    local -a thumb_cands=("$base")
+                    [[ ${base,,} == *.webp ]] && thumb_cands+=("${base%.webp}.jpg")
+                    local -a head_args=(-sIL -A "${ua:-$img_ua}" -e "$u" --max-time 15 -o /dev/null -w '%{http_code}')
+                    [[ -n ${proxy:-} ]] && head_args+=(-x "$proxy")
+                    for c in "${thumb_cands[@]}"; do
+                        status=$(curl "${head_args[@]}" "$c") || status=''
                         if [[ $status == 200 ]]; then
                             cand=$c
                             break
@@ -336,8 +358,20 @@ download_images() {
 
         img_rc=0
         if (( use_aria )); then
+            local img_per_url=0 natural_name manifest_before=0 urc
+            if [[ ${on_collision:-skip} == rename ]]; then
+                img_per_url=1
+            else
+                for u in "${batch[@]}"; do
+                    name=${img_name[$u]:-}
+                    natural_name=$(url_filename "$u") || natural_name=''
+                    if [[ -n $name && $name != "$natural_name" ]]; then
+                        img_per_url=1
+                        break
+                    fi
+                done
+            fi
             declare -a img_aria=(
-                -Z
                 -x 4 -s 4 -k 1M
                 --continue=true
                 --file-allocation=none
@@ -345,6 +379,8 @@ download_images() {
                 "--referer=$ref"
                 "--user-agent=${ua:-$img_ua}"
             )
+            (( img_per_url )) || img_aria=( -Z "${img_aria[@]}" )
+            [[ -n ${proxy:-} ]] && img_aria+=( "--all-proxy=$proxy" )
             if [[ ${on_collision:-skip} == overwrite ]]; then
                 img_aria+=( --allow-overwrite=true --auto-file-renaming=false --continue=false )
             fi
@@ -352,7 +388,24 @@ download_images() {
             if [[ -n ${aria_hook:-} && -x $aria_hook ]]; then
                 img_aria+=( "--on-download-complete=$aria_hook" )
             fi
-            if (( ${json_output:-0} )); then
+            declare -F manifest_line_count >/dev/null && manifest_before=$(manifest_line_count)
+            if (( img_per_url )); then
+                local -a img_aria_one=()
+                for u in "${batch[@]}"; do
+                    name=${img_name[$u]:-}
+                    img_aria_one=( "${img_aria[@]}" )
+                    [[ -n $name ]] && img_aria_one+=( -o "$name" )
+                    urc=0
+                    if (( ${json_output:-0} )); then
+                        aria2c "${img_aria_one[@]}" "$u" 1>&2 || urc=$?
+                    else
+                        aria2c "${img_aria_one[@]}" "$u" || urc=$?
+                    fi
+                    if (( urc )); then
+                        (( img_rc )) || img_rc=$urc
+                    fi
+                done
+            elif (( ${json_output:-0} )); then
                 aria2c "${img_aria[@]}" "${batch[@]}" 1>&2 || img_rc=$?
             else
                 aria2c "${img_aria[@]}" "${batch[@]}" || img_rc=$?
@@ -360,10 +413,17 @@ download_images() {
         fi
 
         if (( img_rc == 0 )) && (( use_aria )); then
+            local idx=0 actual_file
+            declare -F manifest_files_since >/dev/null && manifest_files_since "$manifest_before"
             for u in "${batch[@]}"; do
                 name=${img_name[$u]:-}
+                actual_file=${name:+$dir/$name}
+                if [[ -n $actual_file && ! -f $actual_file && -n ${NEW_FILES[$idx]:-} && -f ${NEW_FILES[$idx]} ]]; then
+                    actual_file=${NEW_FILES[$idx]}
+                fi
                 ui_result 0 "$(ui_name "$u")"
-                report_item "$u" aria2c ok "${name:+$dir/$name}" ""
+                report_item "$u" aria2c ok "$actual_file" ""
+                idx=$((idx + 1))
             done
             img_ok=$((img_ok + ${#batch[@]}))
             continue
@@ -376,6 +436,7 @@ download_images() {
             # ones, but only when they were produced by this run (pre-existing
             # files were filtered out above).
             declare -a retry_batch=()
+            local completed_here=0
             for u in "${batch[@]}"; do
                 name=${img_name[$u]:-}
                 if [[ -n $name ]]; then
@@ -392,12 +453,19 @@ download_images() {
                             ui_result 1 "$(ui_name "$u")"
                         fi
                         continue
-                    elif [[ -s "$dest" ]]; then
+                    fi
+                    completed_here=0
+                    if [[ -n ${aria_hook:-} && -x $aria_hook ]] && declare -F manifest_has_file >/dev/null; then
+                        manifest_has_file "$dest" && completed_here=1
+                    elif [[ ${on_collision:-skip} != overwrite && -s "$dest" ]]; then
+                        completed_here=1
+                    fi
+                    if (( completed_here )); then
                         img_ok=$((img_ok + 1))
                         report_item "$u" aria2c ok "$dest" ""
                         ui_result 0 "$(ui_name "$u")"
                         continue
-                    else
+                    elif [[ -e $dest && ${on_collision:-skip} == skip ]]; then
                         rm -f -- "$dest"
                     fi
                 fi
@@ -422,9 +490,12 @@ download_images() {
             continue
         fi
 
-        declare -a yt_img=( "${yt_common[@]}" --downloader "http,https:native"
+        declare -a yt_img=( "${yt_common[@]}" --downloader "http:native"
             -P "home:$dir"
             --referer "$ref" --user-agent "${ua:-$img_ua}" )
+        [[ ${browser:-none} != none ]] && yt_img+=( --cookies-from-browser "$browser" )
+        [[ -n ${impersonate:-} ]]      && yt_img+=( --impersonate "$impersonate" )
+        [[ -n ${proxy:-} ]]            && yt_img+=( --proxy "$proxy" )
         [[ -n ${run_manifest:-} ]] && yt_img+=( --print-to-file after_move:filepath "${run_manifest//%/%%}" )
         local yt_name u_log url_tmp label
         local -a partial_args=()

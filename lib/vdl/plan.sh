@@ -28,7 +28,7 @@ build_header() {
         else
             engine="Media (yt-dlp, native)"
         fi
-    elif (( ${#img_urls[@]} )); then
+    elif (( ${#img_urls[@]} || ${#scan_do[@]} )); then
         if (( have_aria && ! no_aria )); then
             engine="Images (aria2c)"
         else
@@ -44,7 +44,7 @@ build_header() {
         mode="Direct file download"
     elif (( ${#gallery[@]} )) && (( ${#media[@]} == 0 )) && (( ${#direct[@]} == 0 )); then
         mode="Gallery / file host download"
-    elif (( ${#media[@]} == 0 )) && (( ${#gallery[@]} == 0 )) && (( ${#img_urls[@]} )); then
+    elif (( ${#media[@]} == 0 )) && (( ${#gallery[@]} == 0 )) && (( ${#img_urls[@]} || ${#scan_do[@]} )); then
         mode="Embedded images"
     else
         mode="Video (max ${quality}p, MP4 preferred)"

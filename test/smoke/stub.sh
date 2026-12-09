@@ -113,9 +113,10 @@ if [[ ${0##*/} == aria2c && ${FAKE_ARIA_FAIL:-} == yes ]]; then
     exit 1
 fi
 if [[ ${0##*/} == aria2c && ${FAKE_ARIA_DUP:-} == yes ]]; then
-    dir='' hook='' prev=''
+    dir='' hook='' out_name='' prev=''
     for a in "$@"; do
         [[ $prev == -d ]] && dir=$a
+        [[ $prev == -o ]] && out_name=$a
         [[ $a == --on-download-complete=* ]] && hook=${a#--on-download-complete=}
         prev=$a
     done
@@ -123,7 +124,7 @@ if [[ ${0##*/} == aria2c && ${FAKE_ARIA_DUP:-} == yes ]]; then
     for a in "$@"; do
         case $a in
             http://*|https://*)
-                name=${a##*/}
+                name=${out_name:-${a##*/}}
                 name=${name%%\?*}
                 if [[ -n $name ]]; then
                     printf 'same-content\n' > "$dir/$name"

@@ -355,6 +355,30 @@ sanitize_title() {
     printf '%s\n' "$t"
 }
 
+# Build common network/auth arguments for yt-dlp invocations (downloads and probes).
+# Populates _yt_net_args without subshells.
+declare -a _yt_net_args=()
+build_yt_net_args() {
+    _yt_net_args=()
+    [[ ${browser:-none} != none ]] && _yt_net_args+=( --cookies-from-browser "$browser" )
+    [[ -n ${impersonate:-} ]]      && _yt_net_args+=( --impersonate "$impersonate" )
+    [[ -n ${ua:-} ]]               && _yt_net_args+=( --user-agent "$ua" )
+    [[ -n ${referer:-} ]]          && _yt_net_args+=( --referer "$referer" )
+    [[ -n ${proxy:-} ]]            && _yt_net_args+=( --proxy "$proxy" )
+}
+
+# Expand a leading ~ or ~/ using $HOME without touching ~ inside paths.
+expand_tilde() {
+    local p=$1
+    if [[ $p == '~' ]]; then
+        printf '%s\n' "$HOME"
+    elif [[ $p == '~/'* ]]; then
+        printf '%s\n' "$HOME/${p:2}"
+    else
+        printf '%s\n' "$p"
+    fi
+}
+
 # Read the vdl-specific config file ($XDG_CONFIG_HOME/vdl/config or
 # ~/.config/vdl/config).  It is a simple KEY=VALUE file; lines starting with #
 # are comments.  Environment variables and CLI flags take precedence, so this
@@ -370,6 +394,7 @@ read_vdl_config() {
         key=${key#"${key%%[![:space:]]*}"}
         key=${key%"${key##*[![:space:]]}"}
         val=${val%$'\r'}
+        val=${val%%[[:space:]]#*}
         val=${val#"${val%%[![:space:]]*}"}
         val=${val%"${val##*[![:space:]]}"}
         # skip comments and blank lines

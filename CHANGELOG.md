@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-09
+
+### Fixed
+
+- Use valid `http:aria2c` / `http:native` syntax for yt-dlp `--downloader`
+  instead of `http,https:...`, which yt-dlp rejected and silently ignored.
+- Pass `-o` per URL to `aria2c` in direct and `--images` downloads whenever
+  `--on-collision rename` or duplicate-basename disambiguation changes a target
+  filename, preventing `aria2c -Z` from overwriting or resuming existing files.
+- Report failed `aria2c` downloads with a pre-existing destination under
+  `--on-collision overwrite` as failures instead of `skipped` or `ok` (checking
+  `manifest_has_file` for embedded images too).
+- Count already-downloaded media items that still trigger `after_move:filepath`
+  via `--embed-metadata` as skipped rather than `OK`.
+- Preserve the source page's `http`/`https` scheme and forward `--proxy`,
+  cookies, and impersonation across `--images` and playlist probes.
+- Show the embedded-images engine and mode in the banner for image-only
+  `--images` runs instead of `Idle`.
+- Handle trailing-slash directories with dots, dotfiles, bare `~`, and quoted
+  `~/...` paths in `--output`, `--download-dir`, and `VDL_CONFIG`.
+- Escape literal `%` in `--name`/`--output` yt-dlp media templates, strip
+  inline `#` comments in `config`, and clean up `direct.log.*` and `img.log.*`
+  temp logs.
+
 ## [2.5.0] - 2026-11-12
 
 ### Added

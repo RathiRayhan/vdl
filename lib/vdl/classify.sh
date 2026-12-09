@@ -124,11 +124,11 @@ classify_urls() {
 
         if [[ $custom_name == *.* ]]; then
             custom_direct=$custom_name
-            custom_media=$custom_name
+            custom_media=${custom_name//%/%%}
         else
             custom_direct=$custom_name
             [[ -n $ext ]] && custom_direct=$custom_name.$ext
-            custom_media=$custom_name.'%(ext)s'
+            custom_media="${custom_name//%/%%}.%(ext)s"
         fi
 
         if (( ${#direct[@]} )); then
@@ -138,16 +138,18 @@ classify_urls() {
             # A playlist URL: NAME becomes the folder name instead of a
             # single filename.  One light probe tells the two cases apart.
             if (( ! dry_run )) && have yt-dlp; then
+                build_yt_net_args
                 pl_out=$(yt-dlp --ignore-config --quiet --simulate -I 1 \
+                    "${_yt_net_args[@]}" \
                     --print '%(playlist_count)s' -- "${media[0]}" 2>/dev/null)
                 pl_out=${pl_out##*$'\n'}
                 if [[ $pl_out =~ ^[0-9]+$ ]]; then
                     folder=$(sanitize_title "$custom_name")
                     [[ -n $folder ]] || folder=$custom_name
-                    custom_media="${folder}/%(playlist_index&{} - |)s%(title).80B [%(id)s].%(ext)s"
+                    custom_media="${folder//%/%%}/%(playlist_index&{} - |)s%(title).80B [%(id)s].%(ext)s"
                 fi
             fi
-        elif (( ${#img_urls[@]} )); then
+        elif (( ${#img_urls[@]} || ${#scan_do[@]} )); then
             note "--name ignored: this page only yields embedded images"
             custom_name=''
             custom_direct=''
@@ -159,7 +161,9 @@ classify_urls() {
     # extension must reject playlist URLs (one light probe tells them apart).
     if [[ -n $output_arg ]] && [[ -n ${custom_direct:-} ]] && (( ${#media[@]} )) \
         && (( ! dry_run )) && have yt-dlp; then
+        build_yt_net_args
         pl_out=$(yt-dlp --ignore-config --quiet --simulate -I 1 \
+            "${_yt_net_args[@]}" \
             --print '%(playlist_count)s' -- "${media[0]}" 2>/dev/null)
         pl_out=${pl_out##*$'\n'}
         if [[ $pl_out =~ ^[0-9]+$ ]]; then

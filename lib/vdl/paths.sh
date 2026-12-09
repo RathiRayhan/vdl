@@ -37,7 +37,7 @@ setup_paths() {
         save_dir=$default_dir
     fi
     # A leading ~ is the home directory (also when quoted).
-    save_dir=${save_dir/#~\//$HOME/}
+    save_dir=$(expand_tilde "$save_dir")
     # A trailing slash would make joined paths show "dir//file".
     [[ $save_dir != / ]] && save_dir=${save_dir%/}
     # Temporary files go under a vdl-specific cache directory, keyed by a
@@ -84,7 +84,8 @@ EOF
         # Remove vdl's internal scratch files (logs, manifests, hooks).
         if [[ -d $tmp_dir ]]; then
             rm -f -- "$run_manifest" "$aria_hook" \
-                "$tmp_dir"/aria.log.* "$tmp_dir"/media.log.* "$tmp_dir"/page.* \
+                "$tmp_dir"/aria.log.* "$tmp_dir"/direct.log.* \
+                "$tmp_dir"/media.log.* "$tmp_dir"/img.log.* "$tmp_dir"/page.* \
                 2>/dev/null || true
             if (( ${rc:-1} == 0 && ${direct_fail:-0} + ${media_fail:-0} + ${gallery_fail:-0} + ${img_fail:-0} == 0 )); then
                 rm -rf -- "$tmp_dir"
@@ -117,6 +118,7 @@ EOF
     on_interrupt() {
         trap - INT
         rc=130
+        wait 2>/dev/null || true
         printf '\n'
         warn "Interrupted — completed downloads were moved to their folders; run the same command again to resume the rest."
         exit 130
@@ -143,19 +145,22 @@ EOF
     custom_media=''
     out_folder_strip=0
     if [[ -n $output_arg ]]; then
-        local out_last ext_present
-        out_last=${output_arg%/}
+        local out_expanded out_last ext_present
+        out_expanded=$(expand_tilde "$output_arg")
+        out_last=${out_expanded%/}
         out_last=${out_last##*/}
         ext_present=0
-        case $out_last in
-            *.*) [[ ${out_last##*.} =~ ^[a-zA-Z0-9]{1,8}$ ]] && ext_present=1 ;;
-        esac
+        if [[ $out_expanded != */ ]]; then
+            case $out_last in
+                ?*.*) [[ $out_last != .. && ${out_last##*.} =~ ^[a-zA-Z0-9]{1,8}$ ]] && ext_present=1 ;;
+            esac
+        fi
         if (( ext_present )); then
-            save_dir=$(dirname "$output_arg")
+            save_dir=$(dirname "$out_expanded")
             custom_direct=$out_last
-            custom_media=$out_last
+            custom_media=${out_last//%/%%}
         else
-            save_dir=$output_arg
+            save_dir=$out_expanded
             out_folder_strip=1
         fi
         [[ $save_dir != / ]] && save_dir=${save_dir%/}

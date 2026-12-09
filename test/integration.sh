@@ -398,6 +398,54 @@ check "resume rc" test $rc -eq 0
 check "resume size" test "$(stat -c %s "$DL/resume.iso" 2>/dev/null || echo 0)" -eq 2097152
 check "resume log" grep -q 'Resuming download at byte' "$LOG"
 
+# --- 18. direct dupes with pre-existing first file keep old & create .1 -----
+rm -rf "$DL"
+mkdir -p "$DL"
+printf 'OLD!\n' > "$DL/same.iso"
+XDG_CACHE_HOME="$tmp/cache" PATH="$REAL" bash "$root/bin/vdl" -n --download-dir "$DL" \
+    "$B/one/same.iso" "$B/two/same.iso" >"$LOG" 2>&1; rc=$?
+check "dup after skip rc" test $rc -eq 0
+check "dup after skip keeps old" sh -c "test \"\$(cat '$DL/same.iso')\" = 'OLD!'"
+check "dup after skip creates .1" sh -c "test \"\$(cat '$DL/same.1.iso')\" = 'TWO'"
+
+# --- 19. --images http:// root-relative URL and --on-collision rename -------
+cat > "$tmp/srv/rel_album.html" <<'HTML'
+<!doctype html>
+<html><head><title>Rel Album</title></head>
+<body>
+  <img src="/srv/pic.webp">
+</body></html>
+HTML
+rm -rf "$DL"
+mkdir -p "$DL/Rel Album"
+printf 'OLD-P1\n' > "$DL/Rel Album/pic.webp"
+XDG_CACHE_HOME="$tmp/cache" PATH="$REAL" bash "$root/bin/vdl" -n --no-impersonate --images \
+    --on-collision rename --download-dir "$DL" "$B/rel_album.html" >"$LOG" 2>&1; rc=$?
+check "images http rel + rename rc" test $rc -eq 0
+check "images rename keeps old" sh -c "test \"\$(cat '$DL/Rel Album/pic.webp')\" = 'OLD-P1'"
+check "images rename creates .1 size" test "$(stat -c %s "$DL/Rel Album/pic.1.webp" 2>/dev/null || echo 0)" -eq 30000
+check "images banner not Idle" sh -c "! grep -q 'Engine.*: Idle' '$LOG'"
+
+# --- 20. yt-dlp media download uses real aria2c (http:aria2c) and resumes ---
+ffmpeg -loglevel error -y -f lavfi -i "nullsrc=s=320x240:d=2,geq=random(1)*255:128:128" \
+    -c:v libx264 -preset ultrafast -crf 24 -pix_fmt yuv420p "$tmp/srv/slow.mp4"
+rm -rf "$DL" "$tmp/cache/vdl/partials"
+cat > "$tmp/srv/slowvid.html" <<HTML
+<!doctype html>
+<html><head><title>Slow Media</title></head>
+<body><video src="http://127.0.0.1:$rport/slow.mp4"></video></body></html>
+HTML
+XDG_CACHE_HOME="$tmp/cache" PATH="$REAL" timeout -s INT 3 \
+    bash "$root/bin/vdl" -n --no-impersonate --limit-speed 200K \
+    --download-dir "$DL" "$B/slowvid.html" >"$LOG" 2>&1 || true
+aria_part=$(find "$tmp/cache/vdl/partials" -type f -name '*.part*' 2>/dev/null | head -1)
+check "media aria2c partial exists" test -n "$aria_part"
+XDG_CACHE_HOME="$tmp/cache" PATH="$REAL" bash "$root/bin/vdl" -n \
+    --no-impersonate --download-dir "$DL" "$B/slowvid.html" >"$LOG" 2>&1; rc=$?
+check "media aria2c resume rc" test $rc -eq 0
+check "media aria2c output exists" test -f "$DL/Slow Media (1) [slowvid-1].mp4"
+check "media aria2c used" grep -qE 'aria2c|CN:|Writing temporary cookies' "$LOG"
+
 if (( fail )); then
     printf '\n--- debug: last vdl log ---\n'
     sed 's/^/    /' "$LOG" | tail -n 40

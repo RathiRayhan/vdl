@@ -70,7 +70,7 @@ doctor_config_check() {
     else
         doctor_add 'config' ok "not present (optional): $conf"
     fi
-    extra=${VDL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/vdl/yt-dlp.conf}
+    extra=$(expand_tilde "${VDL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/vdl/yt-dlp.conf}")
     if [[ -f $extra && -r $extra ]]; then
         doctor_add 'yt-dlp config' ok "$extra"
     elif [[ -e $extra ]]; then

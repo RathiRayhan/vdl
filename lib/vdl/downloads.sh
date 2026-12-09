@@ -261,10 +261,20 @@ download_directs() {
         --file-allocation=none
         -d "$save_dir"
     )
-    local per_url_mode=0 aria_rc=0 urc
+    local per_url_mode=0 aria_rc=0 urc natural_name manifest_before
     if [[ -n ${custom_direct:-} || ${on_collision:-skip} == rename ]]; then
         per_url_mode=1
     else
+        for u in "${aria_queue[@]}"; do
+            name=${direct_dest[$u]:-}
+            natural_name=$(url_filename "$u") || natural_name=''
+            if [[ -n $name && $name != "$natural_name" ]]; then
+                per_url_mode=1
+                break
+            fi
+        done
+    fi
+    if (( ! per_url_mode )); then
         aria_args+=( -Z )
     fi
     if [[ ${on_collision:-skip} == overwrite ]]; then
@@ -296,6 +306,7 @@ download_directs() {
     else
         aria_log=$(mktemp) || aria_log=''
     fi
+    manifest_before=$(manifest_line_count)
     if (( per_url_mode )); then
         local -a aria_this=()
         for u in "${aria_queue[@]}"; do
@@ -331,10 +342,17 @@ download_directs() {
     fi
     if (( aria_rc == 0 )); then
         direct_ok=${#aria_queue[@]}
+        manifest_files_since "$manifest_before"
+        local idx=0 actual_file
         for u in "${aria_queue[@]}"; do
             name=${direct_dest[$u]:-}
+            actual_file=${name:+$save_dir/$name}
+            if [[ -n $actual_file && ! -f $actual_file && -n ${NEW_FILES[$idx]:-} && -f ${NEW_FILES[$idx]} ]]; then
+                actual_file=${NEW_FILES[$idx]}
+            fi
             ui_result 0 "$(ui_name "$u")"
-            report_item "$u" aria2c ok "${name:+$save_dir/$name}" ""
+            report_item "$u" aria2c ok "$actual_file" ""
+            idx=$((idx + 1))
         done
         rm -f -- "$aria_log"
         return 0
@@ -385,13 +403,21 @@ download_directs() {
                     rm -f -- "${dest}.aria2" "$dest"
                     direct_pending+=("$u")
                 fi
-            else
+            elif [[ ${on_collision:-skip} == skip ]]; then
                 # A destination that predates this run is not a success.  Do
                 # not retry it through yt-dlp either; report it explicitly so
                 # a stale or conflicting file cannot masquerade as a download.
                 direct_skip=$((direct_skip + 1))
                 ui_skip "$name"
                 report_item "$u" aria2c skipped "$dest" "destination already exists"
+            elif ! have yt-dlp; then
+                direct_fail=$((direct_fail + 1))
+                failed_items+=("$u|aria2c failed")
+                (( rc )) || rc=1
+                report_item "$u" aria2c failed "" "aria2c failed"
+                ui_result 1 "$(ui_name "$u")"
+            else
+                direct_pending+=("$u")
             fi
         else
             direct_pending+=("$u")
@@ -427,7 +453,7 @@ download_pending_directs() {
         return 0
     fi
 
-    declare -a yt_direct=( "${yt_common[@]}" --downloader "http,https:native" )
+    declare -a yt_direct=( "${yt_common[@]}" --downloader "http:native" )
     yt_direct+=( -P "home:$save_dir" )
     [[ -n ${run_manifest:-} ]] && yt_direct+=( --print-to-file after_move:filepath "${run_manifest//%/%%}" )
     if [[ $browser != none ]]; then
@@ -543,11 +569,11 @@ download_media() {
         [[ -n $limit_speed_bytes ]] && aria_dl_args+=" --max-download-limit=$limit_speed_bytes"
         (( quiet )) && aria_dl_args+=" --quiet=true"
         yt_media+=(
-            --downloader "http,https:aria2c"
+            --downloader "http:aria2c"
             --downloader-args "$aria_dl_args"
         )
     else
-        yt_media+=( --downloader "http,https:native" )
+        yt_media+=( --downloader "http:native" )
     fi
     yt_media+=( --downloader "dash,m3u8:native" -N 8 )
 
@@ -633,7 +659,7 @@ download_media() {
         if (( u_rc == 0 )); then
             manifest_files_since "$manifest_before"
             if [[ -n $media_log ]] && grep -qF 'already been downloaded' "$media_log" \
-                && (( ${#NEW_FILES[@]} == 0 )); then
+                && { (( ${#NEW_FILES[@]} == 0 )) || ! grep -qFi 'Destination:' "$media_log"; }; then
                 if [[ ${on_collision:-skip} == fail ]]; then
                     media_fail=$((media_fail + 1))
                     failed_items+=("$u|destination already exists")

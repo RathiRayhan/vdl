@@ -6,7 +6,7 @@
 # the stricter-of-two speed limit, and browser impersonation setup.
 
 build_yt_common() {
-    extra_conf=${VDL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/vdl/yt-dlp.conf}
+    extra_conf=$(expand_tilde "${VDL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/vdl/yt-dlp.conf}")
 
     yt_common=( --ignore-config )
     if [[ -f $extra_conf ]]; then

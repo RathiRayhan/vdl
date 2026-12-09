@@ -33,7 +33,7 @@
 
 set -u -o pipefail
 
-readonly VDL_VERSION="2.5.0"
+readonly VDL_VERSION="2.5.1"
 run_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # Resolve the script's real location first, so a symlinked vdl on PATH can
