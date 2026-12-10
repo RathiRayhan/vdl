@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Take the download name from a `?filename=` / `?file=` query parameter (file
+  hosts put the real name there instead of in the URL path). Only valid `%HH`
+  escapes are decoded: a literal `%` stays literal, and a backslash in the value
+  is treated as data, so a name is neither corrupted (`50%off.zip`), truncated
+  (`\c`), nor given an embedded newline that would split the run manifest.
+  Decoded path separators are stripped so a value cannot escape the save directory.
+
 ## [2.5.1] - 2026-12-09
 
 ### Fixed

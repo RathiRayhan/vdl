@@ -76,6 +76,26 @@ expect_eq "filename plain"             "$(url_filename 'https://h/f.zip')" 'f.zi
 expect_fail_fn "filename none for bare host" url_filename 'https://h/'
 expect_fail_fn "filename none for dot"       url_filename 'https://h/.'
 
+# ?filename= / ?file= query parameters (file hosts name downloads there).
+expect_eq "filename from ?filename="      "$(url_filename 'https://h/dl?data=AAA&filename=Show.S01E01.1080p.mkv')" 'Show.S01E01.1080p.mkv'
+expect_eq "filename from ?file="          "$(url_filename 'https://h/dl?file=movie.mp4')" 'movie.mp4'
+expect_eq "filename percent-decoded"      "$(url_filename 'https://h/dl?filename=has%20space.txt')" 'has space.txt'
+expect_eq "filename keeps literal %%"     "$(url_filename 'https://h/dl?filename=50%off.zip')" '50%off.zip'
+expect_eq "filename trailing literal %%"  "$(url_filename 'https://h/dl?filename=Movie.100%.mkv')" 'Movie.100%.mkv'
+expect_eq "filename doubled %%25"         "$(url_filename 'https://h/dl?filename=100%25.done.zip')" '100%.done.zip'
+expect_eq "filename stops at &"           "$(url_filename 'https://h/dl?token=1&filename=ok.zip&exp=2')" 'ok.zip'
+expect_eq "filename strips %2F dirs"       "$(url_filename 'https://h/dl?filename=..%2F..%2Fetc%2Fpasswd')" 'passwd'
+# A newline (encoded or literal) must never leak into a name: it would split
+# the line-oriented run manifest.
+expect_fail_fn "filename rejects %0A"     url_filename 'https://h/dl?filename=evil%0Amyfile.zip'
+expect_fail_fn "filename rejects raw newline" url_filename $'https://h/dl?filename=evil\nmyfile.zip'
+expect_fail_fn "filename rejects dot-dot"  url_filename 'https://h/dl?filename=%2e%2e'
+# A literal backslash is data, not a printf escape: \c must not truncate the
+# name to just its first character (the backslash is then treated as a path
+# separator, which is the traversal guard, so only the tail survives).
+expect_eq "filename not truncated by backslash-c" \
+    "$(url_filename 'https://h/dl?filename=x\cy.zip')" 'cy.zip'
+
 # --- url_is_direct ----------------------------------------------------------
 assert_direct() { # label url expected(0=direct, 1=media)
     local label=$1 url=$2 want=$3

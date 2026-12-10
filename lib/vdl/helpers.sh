@@ -326,12 +326,55 @@ normalize_speed() {
 # Return the URL basename used for direct-file naming, or fail when the URL
 # has no usable basename (the caller then falls back to a yt-dlp template).
 url_filename() {
-    local name=${1%%\?*}
-    name=${name%%#*}
+    local url=${1-} raw='' name='' out='' byte ch hex i
+    # Honour a ?filename= / ?file= query parameter (file hosts name the
+    # download there, not in the path).  Only a *valid* %HH pair is decoded: a
+    # literal % stays literal, and a backslash in the value is never treated
+    # as an escape (printf %b would turn \n into a newline and \c would
+    # truncate the name).
+    if [[ $url == *[\?\&]filename=* ]]; then
+        raw=${url#*[\?\&]filename=}
+        raw=${raw%%\&*}
+        raw=${raw%%\#*}
+    elif [[ $url == *[\?\&]file=* ]]; then
+        raw=${url#*[\?\&]file=}
+        raw=${raw%%\&*}
+        raw=${raw%%\#*}
+    fi
+    if [[ -n $raw ]]; then
+        for ((i = 0; i < ${#raw}; i++)); do
+            ch=${raw:i:1}
+            if [[ $ch == % ]]; then
+                hex=${raw:i+1:2}
+                if [[ $hex =~ ^[0-9A-Fa-f]{2}$ ]]; then
+                    printf -v byte '%b' "\\x$hex"
+                    out+=$byte
+                    i=$((i + 2))
+                    continue
+                fi
+            fi
+            out+=$ch
+        done
+        name=$out
+        name=${name#\"}
+        name=${name%\"}
+        name=${name#\'}
+        name=${name%\'}
+    else
+        name=${url%%\?*}
+        name=${name%%#*}
+    fi
+    # Strip any directory component from either separator so a decoded or
+    # raw value can never escape the save directory.
     name=${name##*/}
+    name=${name##*\\}
+    [[ -n $name ]] || return 1
     case $name in
-        ''|.|..) return 1 ;;
+        .|..) return 1 ;;
     esac
+    # A control character (embedded newline, NUL, ...) would corrupt the
+    # line-oriented run manifest, so reject the name entirely.
+    [[ $name == *[$'\x01'-$'\x1f'$'\x7f']* ]] && return 1
     printf '%s\n' "$name"
 }
 
@@ -499,9 +542,14 @@ claim_free_name() {
 # video files do unless we are in audio mode.  Everything else is a page,
 # playlist or stream handled by yt-dlp.
 url_is_direct() {
-    local path=${1,,}
-    path=${path%%\?*}
-    path=${path%%#*}
+    local url=$1 fname path
+    path=${url,,}
+    if fname=$(url_filename "$url" 2>/dev/null); then
+        path=${fname,,}
+    else
+        path=${path%%\?*}
+        path=${path%%#*}
+    fi
     [[ $path == magnet:* ]] && return 0
     [[ $path =~ \.torrent$ ]] && return 0
     [[ $path =~ \.(zip|rar|7z|iso|exe|msi|dmg|pkg|deb|rpm|appimage|flatpak|tar|tgz|tbz2|tbz|txz|tlz|gz|xz|zst|bz2|pdf|epub|apk|bin|img|dat|test|jpe?g|png|webp|gif)$ ]] && return 0
