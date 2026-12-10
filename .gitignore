@@ -1,3 +1,6 @@
 .opencode/
 *.log
 .DS_Store
+
+# Local scratch lists of real download URLs (may contain private tokens).
+l.txt
